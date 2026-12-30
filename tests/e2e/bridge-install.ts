@@ -13,7 +13,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 
 function setPort(file: string, port: number) {
   const text = fs.readFileSync(file, 'utf8');
-  const updated = text.replace(/\bconst ((?:DEFAULT_)?DAEMON_PORT) = 19825;/, `const $1 = ${port};`);
+  const updated = text.replace(/\bconst ((?:DEFAULT_)?DAEMON_PORT) = (?:19825|19835);/, `const $1 = ${port};`);
   if (updated === text) throw new Error(`Cannot isolate the bridge port in ${file}`);
   fs.writeFileSync(file, updated);
 }
@@ -29,7 +29,7 @@ export async function installTestBridge(withExtension = false) {
     reservation.listen(0, '127.0.0.1');
     await once(reservation, 'listening');
     const addr = reservation.address();
-    if (!addr || typeof addr === 'string' || addr.port === 19825) throw new Error('Expected a temporary bridge port');
+    if (!addr || typeof addr === 'string' || addr.port === 19835) throw new Error('Expected a temporary bridge port');
     const port = addr.port;
 
     fs.mkdirSync(home);

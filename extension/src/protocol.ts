@@ -26,7 +26,8 @@ export type Action =
   | 'interact'
   | 'console'
   | 'dialog'
-  | 'finish';
+  | 'finish'
+  | 'set-tab-group';
 
 export type TabsOp = 'list' | 'new' | 'new-fresh' | 'close' | 'select';
 
@@ -137,6 +138,10 @@ export interface Command {
   finishMode?: 'close' | 'handoff';
   /** Page targetIds to keep via handoff when finishMode === 'close' */
   keepPages?: string[];
+  /** Custom tab group title for action: 'set-tab-group' */
+  groupTitle?: string;
+  /** Custom tab group color for action: 'set-tab-group' */
+  groupColor?: string;
   /** Explicit Chrome tabId to bind without window focus */
   bindTabId?: number;
   /** Explicit URL or substring pattern to bind without window focus */
@@ -203,7 +208,7 @@ export interface Result {
 }
 
 /** Default daemon port */
-export const DAEMON_PORT = 19825;
+export const DAEMON_PORT = 19835;
 /**
  * Must equal DAEMON_HOST in src/constants.ts (the address the daemon binds).
  * Never `localhost`: IPv6-preferring hosts (notably Windows) resolve it to

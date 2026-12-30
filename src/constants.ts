@@ -9,7 +9,7 @@ export const DEFAULT_FETCH_TIMEOUT_MS = 30_000;
 export const DEFAULT_BROWSER_FETCH_TIMEOUT_MS = 15_000;
 
 /** Default daemon port for HTTP/WebSocket communication with browser extension */
-export const DEFAULT_DAEMON_PORT = 19825;
+export const DEFAULT_DAEMON_PORT = 19835;
 
 /** Official Chrome Web Store extension ID for OpenCLI Browser Bridge. */
 export const OFFICIAL_EXTENSION_ID = 'ildkmabpimmkaediidaifkhjpohdnifk';
@@ -29,8 +29,8 @@ export const DAEMON_HOST = '127.0.0.1';
 export function unsupportedDaemonPortEnvMessage(value?: string): string {
   const suffix = value ? ` (received ${value})` : '';
   return `OPENCLI_DAEMON_PORT is no longer supported${suffix}. ` +
-    `The OpenCLI Chrome extension can only connect to ${DAEMON_HOST}:${DEFAULT_DAEMON_PORT}. ` +
-    'Unset OPENCLI_DAEMON_PORT and rerun opencli.';
+    `The W3CLI Chrome extension can only connect to ${DAEMON_HOST}:${DEFAULT_DAEMON_PORT}. ` +
+    'Unset OPENCLI_DAEMON_PORT and rerun w3cli.';
 }
 
 /**

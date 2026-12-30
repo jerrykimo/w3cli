@@ -133,7 +133,7 @@ describe('createProgram root help descriptions', () => {
       const status = auth.commands.find(cmd => cmd.name() === 'status')!;
       process.argv = ['node', 'opencli', 'auth', 'status', '--help', '-f', 'yaml'];
       const statusData = yaml.load(status.helpInformation()) as any;
-      expect(statusData.command).toBe('opencli auth status');
+      expect(statusData.command).toBe('w3cli auth status');
       expect(statusData.command_options.map((option: any) => option.name)).toEqual(expect.arrayContaining([
         'site',
         'full',
@@ -446,7 +446,7 @@ describe('createProgram root help descriptions', () => {
       const data = yaml.load(browser!.helpInformation()) as any;
 
       expect(data.namespace).toBe('browser');
-      expect(data.command).toBe('opencli browser');
+      expect(data.command).toBe('w3cli browser');
       expect(data.description).toBe('Inspect pages, interact with elements, and manage Chrome resources');
       expect(data.command_count).toBeGreaterThan(20);
       // `--session` is now a hidden internal option; user-facing surface is the
@@ -462,7 +462,7 @@ describe('createProgram root help descriptions', () => {
           takes_value: 'required',
         }),
       ]));
-      expect(data.usage).toBe('opencli browser <command> [args] [options]');
+      expect(data.usage).toBe('w3cli browser <command> [args] [options]');
       expect(data.global_options).toEqual(expect.arrayContaining([
         expect.objectContaining({
           name: 'version',
@@ -480,8 +480,8 @@ describe('createProgram root help descriptions', () => {
       // agents construct the correct full invocation. `name` is the leaf
       // identifier (placeholder positionals are stripped).
       expect(click).toMatchObject({
-        command: 'opencli browser click',
-        usage: 'opencli browser click [target] [options]',
+        command: 'w3cli browser click',
+        usage: 'w3cli browser click [target] [options]',
         positionals: [{ name: 'target' }],
       });
       expect(click.command_options.map((option: any) => option.name)).toEqual([
@@ -517,20 +517,20 @@ describe('createProgram root help descriptions', () => {
 
       const tabList = data.commands.find((cmd: any) => cmd.name === 'tab list');
       expect(tabList).toMatchObject({
-        command: 'opencli browser tab list',
-        usage: 'opencli browser tab list [options]',
+        command: 'w3cli browser tab list',
+        usage: 'w3cli browser tab list [options]',
         command_options: expect.any(Array),
       });
 
       const getText = data.commands.find((cmd: any) => cmd.name === 'get text');
       expect(getText).toMatchObject({
-        command: 'opencli browser get text',
+        command: 'w3cli browser get text',
         positionals: [{ name: 'target' }],
         command_options: expect.arrayContaining([expect.objectContaining({ name: 'raw', flags: '--raw' })]),
       });
       expect(data.structured_help).toMatchObject({
         formats: ['yaml', 'json'],
-        usage: 'opencli browser --help -f json',
+        usage: 'w3cli browser --help -f json',
       });
     } finally {
       process.argv = argv;
@@ -551,8 +551,8 @@ describe('createProgram root help descriptions', () => {
       expect(data).toMatchObject({
         namespace: 'browser',
         group: 'tab',
-        command: 'opencli browser tab',
-        usage: 'opencli browser tab <command> [args] [options]',
+        command: 'w3cli browser tab',
+        usage: 'w3cli browser tab <command> [args] [options]',
         command_count: 5,
       });
       expect(data.commands.map((cmd: any) => cmd.name)).toEqual([
@@ -563,15 +563,15 @@ describe('createProgram root help descriptions', () => {
         'tab select',
       ]);
       expect(data.commands.find((cmd: any) => cmd.name === 'tab close')).toMatchObject({
-        command: 'opencli browser tab close',
-        usage: 'opencli browser tab close [targetId] [options]',
+        command: 'w3cli browser tab close',
+        usage: 'w3cli browser tab close [targetId] [options]',
         positionals: [{ name: 'targetId', help: 'Target tab/page identity returned by "browser open", "browser tab new", or "browser tab list"' }],
       });
       // session is now a hidden internal option (consumed from the <session> positional).
       // namespace_options should only list user-facing options.
       expect(data.namespace_options.map((option: any) => option.name)).toEqual(['session', 'window']);
       expect(data.structured_help).toMatchObject({
-        usage: 'opencli browser tab --help -f json',
+        usage: 'w3cli browser tab --help -f json',
       });
     } finally {
       process.argv = argv;
@@ -592,11 +592,11 @@ describe('createProgram root help descriptions', () => {
       expect(data).toMatchObject({
         namespace: 'browser',
         name: 'click',
-        command: 'opencli browser click',
-        usage: 'opencli browser click [target] [options]',
+        command: 'w3cli browser click',
+        usage: 'w3cli browser click [target] [options]',
         positionals: [{ name: 'target' }],
         structured_help: {
-          usage: 'opencli browser click --help -f json',
+          usage: 'w3cli browser click --help -f json',
         },
       });
       expect(data.command_options.map((option: any) => option.name)).toEqual([
@@ -635,12 +635,12 @@ describe('createProgram root help descriptions', () => {
 
       expect(data).toMatchObject({
         namespace: 'daemon',
-        command: 'opencli daemon',
-        usage: 'opencli daemon <command> [args] [options]',
+        command: 'w3cli daemon',
+        usage: 'w3cli daemon <command> [args] [options]',
         description: 'Manage the opencli daemon',
         command_count: 3,
         namespace_options: [],
-        structured_help: { usage: 'opencli daemon --help -f json' },
+        structured_help: { usage: 'w3cli daemon --help -f json' },
       });
       expect(data.commands.map((cmd: any) => cmd.name)).toEqual(['restart', 'status', 'stop']);
       expect(data.global_options.map((option: any) => option.name)).toEqual(expect.arrayContaining(['version', 'profile']));
@@ -665,7 +665,7 @@ describe('createProgram root help descriptions', () => {
       expect(data.commands.map((cmd: any) => cmd.name)).toEqual(['check', 'eject', 'init', 'reset', 'status', 'test']);
       const reset = data.commands.find((cmd: any) => cmd.name === 'reset');
       expect(reset).toMatchObject({
-        usage: 'opencli adapter reset [site] [options]',
+        usage: 'w3cli adapter reset [site] [options]',
         positionals: [{ name: 'site' }],
       });
       expect(reset.command_options.map((option: any) => option.name)).toEqual(['all']);
@@ -692,7 +692,7 @@ describe('createProgram root help descriptions', () => {
       expect(data.commands.map((cmd: any) => cmd.name)).toEqual(['list', 'rename', 'use']);
       const rename = data.commands.find((cmd: any) => cmd.name === 'rename');
       expect(rename).toMatchObject({
-        usage: 'opencli profile rename <contextId> <alias> [options]',
+        usage: 'w3cli profile rename <contextId> <alias> [options]',
         positionals: [
           { name: 'contextId', required: true },
           { name: 'alias', required: true },
@@ -807,7 +807,7 @@ describe('adapter test', () => {
     process.env.USERPROFILE = fakeHome;
 
     try {
-      const adapterDir = path.join(fakeHome, '.opencli', 'clis', 'hn');
+      const adapterDir = path.join(fakeHome, '.w3cli', 'clis', 'hn');
       fs.mkdirSync(adapterDir, { recursive: true });
       fs.writeFileSync(path.join(adapterDir, 'top.js'), 'export default {};\n', 'utf-8');
 
@@ -834,7 +834,7 @@ describe('adapter test', () => {
     process.env.USERPROFILE = fakeHome;
 
     try {
-      const adapterDir = path.join(fakeHome, '.opencli', 'clis', 'hn');
+      const adapterDir = path.join(fakeHome, '.w3cli', 'clis', 'hn');
       fs.mkdirSync(adapterDir, { recursive: true });
       fs.writeFileSync(path.join(adapterDir, 'top.js'), 'export default {};\n', 'utf-8');
 
@@ -862,14 +862,14 @@ describe('adapter test', () => {
     mockExecFileSync.mockReturnValue(JSON.stringify({ok:true,data:[{title:'ok'}]}));
 
     try {
-      const adapterDir = path.join(fakeHome, '.opencli', 'clis', 'hn');
+      const adapterDir = path.join(fakeHome, '.w3cli', 'clis', 'hn');
       fs.mkdirSync(adapterDir, { recursive: true });
       fs.writeFileSync(path.join(adapterDir, 'top.js'), 'export default {};\n', 'utf-8');
 
       const program = createProgram('', '');
       await program.parseAsync(['node', 'opencli', 'adapter', 'test', 'hn/top', '--write-fixture', '--args', 'opencli-verify']);
 
-      const fixtureFile = path.join(fakeHome, '.opencli', 'sites', 'hn', 'verify', 'top.json');
+      const fixtureFile = path.join(fakeHome, '.w3cli', 'sites', 'hn', 'verify', 'top.json');
       const fixture = JSON.parse(fs.readFileSync(fixtureFile, 'utf-8'));
       expect(fixture.args).toEqual(['opencli-verify']);
       expect(fixture.expect.columns).toEqual(['title']);
@@ -893,7 +893,7 @@ describe('adapter test', () => {
     consoleLogSpy.mockClear();
 
     try {
-      const adapterDir = path.join(fakeHome, '.opencli', 'clis', 'hn');
+      const adapterDir = path.join(fakeHome, '.w3cli', 'clis', 'hn');
       fs.mkdirSync(adapterDir, { recursive: true });
       fs.writeFileSync(path.join(adapterDir, 'top.js'), 'export default {};\n', 'utf-8');
 

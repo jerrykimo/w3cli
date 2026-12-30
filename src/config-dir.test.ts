@@ -41,7 +41,7 @@ describe('OPENCLI_CONFIG_DIR resolution', () => {
     vi.stubEnv('OPENCLI_CONFIG_DIR', '   ');
     vi.stubEnv('OPENCLI_CACHE_DIR', path.join(os.tmpdir(), 'opencli-explicit-cache'));
 
-    expect(getOpenCliConfigDir('/fake/home')).toBe(path.join('/fake/home', '.opencli'));
+    expect(getOpenCliConfigDir('/fake/home')).toBe(path.join('/fake/home', '.w3cli'));
     expect(getOpenCliCacheDir()).toBe(path.resolve(path.join(os.tmpdir(), 'opencli-explicit-cache')));
   });
 });

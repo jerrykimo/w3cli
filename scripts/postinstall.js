@@ -164,7 +164,7 @@ function main() {
   }
 
   // ── Spotify credentials template ────────────────────────────────────
-  const opencliDir = join(home, '.opencli');
+  const opencliDir = join(home, '.w3cli');
   const spotifyEnvFile = join(opencliDir, 'spotify.env');
   ensureDir(opencliDir);
   if (!existsSync(spotifyEnvFile)) {
@@ -176,18 +176,17 @@ function main() {
       'utf8'
     );
     console.log(`✓ Spotify credentials template created at ${spotifyEnvFile}`);
-    console.log(`  Edit the file and add your Client ID and Secret, then run: opencli spotify auth`);
+    console.log(`  Edit the file and add your Client ID and Secret, then run: w3cli spotify auth`);
   }
 
   // ── Browser Bridge setup hint ───────────────────────────────────────
   console.log('');
-  console.log('  \x1b[1mNext step — Browser Bridge setup\x1b[0m');
-  console.log('  Browser commands (bilibili, zhihu, twitter...) require the extension:');
-  console.log('  1. Download: https://github.com/jackwener/opencli/releases');
-  console.log('  2. In Chrome or Chromium, open chrome://extensions → enable Developer Mode → Load unpacked');
+  console.log('  \x1b[1mNext step — W3CLI Browser Bridge setup\x1b[0m');
+  console.log('  Browser commands require the W3CLI Chrome extension:');
+  console.log('  1. Open chrome://extensions → enable Developer Mode → Load unpacked');
+  console.log('  2. Select the extension/ folder (or download from https://github.com/jerrykimo/w3cli/releases)');
   console.log('');
-  console.log('  Then run \x1b[36mopencli doctor\x1b[0m to verify.');
-  console.log('  ★ Enjoying OpenCLI? Star us on GitHub: https://github.com/jackwener/OpenCLI');
+  console.log('  Then run \x1b[36mw3cli doctor\x1b[0m to verify.');
   console.log('');
 
 }

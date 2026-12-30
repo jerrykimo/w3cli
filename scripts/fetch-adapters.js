@@ -24,14 +24,14 @@ import { createHash } from 'node:crypto';
 import { join, resolve, dirname, relative } from 'node:path';
 import { homedir } from 'node:os';
 
-const OPENCLI_DIR = join(homedir(), '.opencli');
+const OPENCLI_DIR = process.env.W3CLI_CONFIG_DIR?.trim() || process.env.OPENCLI_CONFIG_DIR?.trim() || join(homedir(), '.w3cli');
 const USER_CLIS_DIR = join(OPENCLI_DIR, 'clis');
 const MANIFEST_PATH = join(OPENCLI_DIR, 'adapter-manifest.json');
 const PACKAGE_ROOT = resolve(import.meta.dirname, '..');
 const BUILTIN_CLIS = join(PACKAGE_ROOT, 'clis');
 
 function log(msg) {
-  console.log(`[opencli] ${msg}`);
+  console.log(`[w3cli] ${msg}`);
 }
 
 function getPackageVersion() {

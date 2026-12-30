@@ -91,8 +91,11 @@ import {
   buildCleanupPasteStagingJs,
   buildPasteDispatchJs,
   buildStagePasteChunkJs,
+  buildUploadFileInputDispatchJs,
   PASTE_CHUNK_BYTES,
   preparePasteFiles,
+  prepareUploadFallbackFiles,
+  UPLOAD_FALLBACK_CHUNK_BYTES,
   type PasteDispatchFileMeta,
   type PasteFilesResult,
 } from './paste-files.js';
@@ -159,6 +162,7 @@ export interface SetCheckedResult extends ResolveSuccess {
 
 export interface UploadFilesResult extends ResolveSuccess {
   uploaded: boolean;
+  method?: 'cdp' | 'data_transfer_fallback';
   files: number;
   file_names: string[];
   target: string;
@@ -1473,7 +1477,76 @@ export abstract class BasePage implements IPage, InternalLocatorHost {
         });
       }
 
-      await this.setFileInputBySelector(files, selector);
+      let uploadMethod: 'cdp' | 'data_transfer_fallback' = 'cdp';
+      try {
+        await this.setFileInputBySelector(files, selector);
+      } catch (err) {
+        const errCode = err && typeof err === 'object' ? (err as { code?: string }).code : undefined;
+        const errMsg = err instanceof Error ? err.message : String(err);
+        const isNotAllowed = errCode === 'file_access_denied' || /\bnot allowed\b/i.test(errMsg);
+        if (!isNotAllowed) throw err;
+
+        let prepared;
+        try {
+          prepared = prepareUploadFallbackFiles(files);
+        } catch (prepErr) {
+          const prepMsg = prepErr instanceof Error ? prepErr.message : String(prepErr);
+          throw new CliError(
+            'file_access_denied',
+            `Chrome denied direct file access (${errMsg}), and DataTransfer fallback failed: ${prepMsg}`,
+            'Open chrome://extensions, choose W3CLI → Details, and enable "Allow access to file URLs" to upload large files directly.',
+          );
+        }
+
+        const inlineAll = prepared.totalBytes <= UPLOAD_FALLBACK_CHUNK_BYTES
+          && prepared.files.every((file) => file.chunks.length === 1);
+        const stagingKey = inlineAll
+          ? null
+          : `__opencli_upload_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
+        let stagedAny = false;
+        try {
+          const dispatchMeta: PasteDispatchFileMeta[] = [];
+          for (let i = 0; i < prepared.files.length; i++) {
+            const file = prepared.files[i];
+            if (stagingKey) {
+              stagedAny = true;
+              for (const chunk of file.chunks) {
+                await evaluateOnce(this, buildStagePasteChunkJs(stagingKey, i, chunk));
+              }
+              dispatchMeta.push({
+                name: file.name,
+                mime: file.mime,
+                lastModified: file.lastModified,
+                chunkCount: file.chunks.length,
+              });
+            } else {
+              dispatchMeta.push({
+                name: file.name,
+                mime: file.mime,
+                lastModified: file.lastModified,
+                chunkCount: file.chunks.length,
+                inlineChunks: file.chunks,
+              });
+            }
+          }
+          const fallbackResult = await evaluateOnce(
+            this,
+            buildUploadFileInputDispatchJs(stagingKey, dispatchMeta, selector),
+          ) as { ok?: boolean; error?: string } | null;
+          if (!fallbackResult || typeof fallbackResult !== 'object' || fallbackResult.ok !== true) {
+            throw new CliError(
+              'file_access_denied',
+              `Chrome denied direct file access (${errMsg}), and DataTransfer fallback failed: ${fallbackResult?.error ?? 'unexpected browser response'}`,
+              'Open chrome://extensions, choose W3CLI → Details, and enable "Allow access to file URLs" to upload files directly.',
+            );
+          }
+          uploadMethod = 'data_transfer_fallback';
+        } finally {
+          if (stagingKey && stagedAny) {
+            await evaluateOnce(this, buildCleanupPasteStagingJs(stagingKey)).catch(() => undefined);
+          }
+        }
+      }
       const verification = await this.evaluate(`
         (() => {
           const el = window.__resolved;
@@ -1493,6 +1566,7 @@ export abstract class BasePage implements IPage, InternalLocatorHost {
       return {
         ...resolved,
         uploaded: true,
+        method: uploadMethod,
         files: fileNames.length || files.length,
         file_names: fileNames,
         target: ref,
@@ -1706,10 +1780,23 @@ export abstract class BasePage implements IPage, InternalLocatorHost {
       usedNativeInput
       && verification?.ok === false
       && 'actual' in verification
-      && ((text !== '' && verification.actual === '') || (text === '' && verification.actual !== ''))
+      && verification.actual === ''
+      && text !== ''
     ) {
       await evaluateOnce(this, typeResolvedJs(text));
       verification = await this.evaluate(verifyFilledResolvedJs(text)) as FillResolvedResult | null;
+    }
+    if (opts.blur === true) {
+      await evaluateOnce(this, `(() => {
+        const el = window.__resolved;
+        if (!el) return false;
+        const doc = el.ownerDocument || document;
+        const view = doc.defaultView || window;
+        el.dispatchEvent(new view.Event('change', { bubbles: true }));
+        if (typeof el.blur === 'function') el.blur();
+        else el.dispatchEvent(new view.Event('blur', { bubbles: false }));
+        return true;
+      })()`).catch(() => undefined);
     }
     const actual = verification && 'actual' in verification ? verification.actual : '';
     const mode = verification && 'mode' in verification ? verification.mode : undefined;

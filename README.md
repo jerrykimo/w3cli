@@ -1,4 +1,31 @@
-# OpenCLI
+# W3CLI
+
+> **A customized fork of [jackwener/OpenCLI](https://github.com/jackwener/OpenCLI) (Apache-2.0)** for single-window Chrome automation and agent workflows.
+> Exposes both `w3cli` and the compatibility alias `opencli`, runs on an independent daemon port (`19835`) and config directory (`~/.w3cli`), and keeps upstream `clis/` adapters untouched for clean upstream syncs.
+
+### Key Differences from Upstream OpenCLI
+
+- **Single-window Chrome tab-group mode**: Never spawns extra Chrome windows when a normal window exists; opens agent tabs in your current Chrome window grouped under a plain-text `Agent` tab group (no emoji), closes temporary tabs cleanly on release, and never touches your personal tabs.
+- **`browser upload` automatic fallback**: Automatically falls back to chunked `DataTransfer` + `new File(...)` injection when Chrome blocks `DOM.setFileInputFiles` (`-32000 Not allowed`), plus `fileSchemeAccess` diagnostics in `w3cli doctor`.
+- **Fail-closed `browser bind`**: Verifies the bound tab's exact `tabId` / URL after attach and detaches immediately on mismatch instead of silently falling back to the active tab.
+- **Windows-safe input flags**: Added `--file <path>` and `--stdin` (UTF-8 BOM stripped) to `browser eval`, `browser fill`, and `browser chrome call`, plus `--blur` and improved React/Vue controlled-input retry in `browser fill`.
+- **Ergonomic tab grouping & Chrome API calls**: Added `browser open --group <title> [--group-color <color>]`, plus smart defaults and `--url-match <pattern>` on `browser chrome call tabs.query` / `tabGroups.query`.
+- **Script-friendly stderr**: Added global `--quiet` (`W3CLI_QUIET=1`) and a 24-hour cooldown for extension/CLI update notices.
+
+### Quick Start (Local Unpacked Extension)
+
+```bash
+npm install
+npm run build
+cd extension && npm install && npm run build && cd ..
+npm link
+```
+
+Then open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the `extension/` folder in this repo.
+
+---
+
+## Upstream Documentation (OpenCLI)
 
 > **Convert any website into a CLI & run Browser Use on your logged-in Chrome.**
 > Turn websites and browser sessions into deterministic interfaces for humans and AI agents.

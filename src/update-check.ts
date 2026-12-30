@@ -28,10 +28,11 @@ function getCacheFile(): string {
   return path.join(getCacheDir(), 'update-check.json');
 }
 const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24h
+const NOTICE_COOLDOWN_MS = 24 * 60 * 60 * 1000; // Print stderr update banner at most once per 24h
 const RETRY_INTERVAL_MS = 5 * 60 * 1000; // Back off failed requests without consuming the success window.
 const EXTENSION_STALE_MS = 7 * 24 * 60 * 60 * 1000; // 7d
-const NPM_REGISTRY_URL = 'https://registry.npmjs.org/@jackwener/opencli/latest';
-const GITHUB_RELEASES_URL = 'https://api.github.com/repos/jackwener/OpenCLI/releases?per_page=20';
+const NPM_REGISTRY_URL = 'https://registry.npmjs.org/w3cli/latest';
+const GITHUB_RELEASES_URL = 'https://api.github.com/repos/jerrykimo/w3cli/releases?per_page=20';
 
 interface UpdateCache {
   // CLI npm fetch fields — present once `checkForUpdateBackground` has succeeded.
@@ -45,6 +46,9 @@ interface UpdateCache {
   // Daemon hello fields.
   currentExtensionVersion?: string;
   extensionLastSeenAt?: number;
+  // Exit-notice rate limit fields.
+  lastNoticeKey?: string;
+  lastNoticePrintedAt?: number;
 }
 
 interface GitHubReleaseAsset {
@@ -134,7 +138,7 @@ function buildUpdateNotices({ cliVersion, cache, now, appManaged = false }: Noti
       ? `\n  Update available: v${cliVersion} → v${cache.latestVersion}\n` +
         `  Update OpenCLIApp via Settings → System → Check Updates (npm install -g only updates an external CLI).\n`
       : `\n  Update available: v${cliVersion} → v${cache.latestVersion}\n` +
-        `  Run: npm install -g @jackwener/opencli\n`;
+        `  Run: git pull && npm run build (or update from https://github.com/jerrykimo/w3cli)\n`;
   }
   const { currentExtensionVersion, latestExtensionVersion, extensionLastSeenAt } = cache;
   if (
@@ -146,31 +150,52 @@ function buildUpdateNotices({ cliVersion, cache, now, appManaged = false }: Noti
   ) {
     lines.extension =
       `\n  Extension update available: v${currentExtensionVersion} → v${latestExtensionVersion}\n` +
-      `  Download: https://github.com/jackwener/opencli/releases\n`;
+      `  Download: https://github.com/jerrykimo/w3cli/releases\n`;
   }
   return lines;
+}
+
+function isQuietMode(): boolean {
+  if (process.argv.includes('--quiet')) return true;
+  for (const key of ['W3CLI_QUIET', 'OPENCLI_QUIET', 'OPENCLI_NO_UPDATE_NOTIFIER'] as const) {
+    const val = process.env[key]?.trim().toLowerCase();
+    if (val && ['1', 'true', 'yes', 'on'].includes(val)) return true;
+  }
+  return false;
 }
 
 /**
  * Register a process exit hook that prints an update notice if a newer
  * version was found on the last background check.
  * Notice appears after command output — same pattern as npm/gh/yarn.
- * Skipped during --get-completions to avoid polluting shell completion output.
+ * Skipped during --get-completions, --quiet, or within the 24h cooldown.
  */
 export function registerUpdateNoticeOnExit(): void {
   if (isCI()) return;
+  if (isQuietMode()) return;
   if (process.argv.includes('--get-completions')) return;
 
   process.on('exit', (code) => {
     if (code !== 0) return; // Don't show update notice on error exit
+    if (isQuietMode()) return;
+    const now = Date.now();
     const { cli, extension } = buildUpdateNotices({
       cliVersion: PKG_VERSION,
       cache: _cache,
-      now: Date.now(),
+      now,
       appManaged: isAppManagedRuntime(),
     });
     if (!cli && !extension) return;
+    const noticeKey = `${PKG_VERSION}|${_cache?.latestVersion ?? ''}|${_cache?.currentExtensionVersion ?? ''}|${_cache?.latestExtensionVersion ?? ''}`;
+    if (
+      _cache?.lastNoticeKey === noticeKey &&
+      typeof _cache?.lastNoticePrintedAt === 'number' &&
+      now - _cache.lastNoticePrintedAt < NOTICE_COOLDOWN_MS
+    ) {
+      return;
+    }
     try {
+      writeCacheMerge({ lastNoticeKey: noticeKey, lastNoticePrintedAt: now });
       process.stderr.write(`${cli ?? ''}${extension ?? ''}\n`);
     } catch {
       // Ignore broken pipe (stderr closed before process exits)
@@ -181,7 +206,7 @@ export function registerUpdateNoticeOnExit(): void {
 function extractLatestExtensionVersionFromReleases(releases: GitHubRelease[]): string | undefined {
   for (const release of releases) {
     for (const asset of release.assets ?? []) {
-      const assetMatch = asset.name.match(/^opencli-extension-v(.+)\.zip$/);
+      const assetMatch = asset.name.match(/^(?:w3cli|opencli)-extension-v(.+)\.zip$/);
       if (assetMatch) return assetMatch[1];
     }
 

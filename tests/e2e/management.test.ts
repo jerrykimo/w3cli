@@ -95,11 +95,11 @@ describe('removed integrations E2E', () => {
   beforeAll(() => {
     home = mkdtempSync(join(tmpdir(), 'opencli-removed-integrations-'));
     env = { HOME: home, USERPROFILE: home, CI: '1' };
-    mkdirSync(join(home, '.opencli', 'plugins', 'legacy-plugin'), { recursive: true });
-    writeFileSync(join(home, '.opencli', 'external-clis.yaml'), '- name: legacy-cli\n  binary: echo\n');
-    writeFileSync(join(home, '.opencli', 'apps.yaml'), 'apps:\n  legacy-app:\n    port: 9229\n    processName: Legacy\n');
+    mkdirSync(join(home, '.w3cli', 'plugins', 'legacy-plugin'), { recursive: true });
+    writeFileSync(join(home, '.w3cli', 'external-clis.yaml'), '- name: legacy-cli\n  binary: echo\n');
+    writeFileSync(join(home, '.w3cli', 'apps.yaml'), 'apps:\n  legacy-app:\n    port: 9229\n    processName: Legacy\n');
     writeFileSync(
-      join(home, '.opencli', 'plugins', 'legacy-plugin', 'hello.js'),
+      join(home, '.w3cli', 'plugins', 'legacy-plugin', 'hello.js'),
       "import { cli, Strategy } from '@jackwener/opencli/registry';\n"
       + "cli({ site: 'legacy-plugin', name: 'hello', access: 'read', description: 'legacy plugin', strategy: Strategy.PUBLIC, browser: false, func: async () => [{ ok: true }] });\n",
     );
@@ -139,7 +139,7 @@ describe('removed integrations E2E', () => {
   });
 
   it('clears removed official overrides during upgrade and preserves custom sites', () => {
-    const configDir = join(home, '.opencli');
+    const configDir = join(home, '.w3cli');
     const oldFiles = [...removedSites.map(site => `${site}/status.js`), '_shared/desktop-commands.js'];
     for (const file of oldFiles) {
       const target = join(configDir, 'clis', file);
@@ -177,7 +177,7 @@ describe('linked user adapters E2E', () => {
   it('discovers, runs, lists in adapter status, and safely resets junction/symlinked site directories', async () => {
     const root = mkdtempSync(join(tmpdir(), 'opencli-linked-e2e-'));
     const home = join(root, 'home');
-    const userClis = join(home, '.opencli', 'clis');
+    const userClis = join(home, '.w3cli', 'clis');
     const externalSite = join(root, 'external-drive', 'linked-demo');
     const linkType = process.platform === 'win32' ? 'junction' : 'dir';
     const env = { HOME: home, USERPROFILE: home, CI: '1' };
@@ -228,7 +228,7 @@ describe('linked user adapters E2E', () => {
       expect(readdirSync(externalSite).sort()).toEqual(['cjs-helper.js', 'hello.js', 'helper.js', 'node_modules']);
 
       // fetch-adapters upgrade sync must not crash on broken links or delete files inside linked sites.
-      writeFileSync(join(home, '.opencli', 'adapter-manifest.json'), JSON.stringify({
+      writeFileSync(join(home, '.w3cli', 'adapter-manifest.json'), JSON.stringify({
         version: '0.0.0', files: [], hashes: {},
       }));
       execFileSync(process.execPath, [fileURLToPath(new URL('../../scripts/fetch-adapters.js', import.meta.url))], {

@@ -1,4 +1,31 @@
-# OpenCLI
+# W3CLI
+
+> **基于 [jackwener/OpenCLI](https://github.com/jackwener/OpenCLI)（Apache-2.0 协议）的自维护定制分支**，专注于单窗口 Chrome 标签组控制与稳定的 AI Agent 浏览器自动化。
+> 同时提供 `w3cli` 命令与 `opencli` 兼容别名，使用独立守护进程端口（`19835`）与配置目录（`~/.w3cli`），并保持上游 `clis/` 下全部 170+ 站点适配器零改动，方便持续同步上游更新。
+
+### 相比上游 OpenCLI 的主要定制
+
+- **单窗口 `Agent` 标签组模式**：只要当前已有正常 Chrome 窗口，绝不额外弹出新窗口；所有 Agent 标签页直接开在主窗口内并归入纯文字 `Agent` 标签组（零 emoji），释放会话时自动关闭临时页，绝不误碰你的日常标签页。
+- **`browser upload` 自动兜底**：遇到 Chrome 拦截本地文件路径（`-32000 Not allowed`）时，自动改走分片 `DataTransfer` + `new File(...)` 注入上传；同时在 `w3cli doctor` 中检查扩展的「允许访问文件网址」权限状态。
+- **`browser bind` 严格防误绑**：绑定完成后再次核验目标 `tabId` / URL，不匹配立刻解绑报错，绝不静默退回绑定当前激活标签页。
+- **Windows 命令行防转义**：为 `browser eval`、`browser fill`、`browser chrome call` 新增 `--file <路径>` 与 `--stdin`（自动去 UTF-8 BOM），彻底绕过 `cmd.exe` / PowerShell 转义问题；`browser fill` 新增 `--blur` 并强化 React/Vue 受控输入框写入重试。
+- **更顺手的标签组与 Chrome API 参数**：新增 `browser open --group <组名> [--group-color <颜色>]`，为 `browser chrome call tabs.query` / `tabGroups.query` 补齐默认空参 `[{}]`、单对象自动包装与 `--url-match <匹配式>`。
+- **脚本静默友好**：新增全局 `--quiet`（及 `W3CLI_QUIET=1`）与更新提示 24 小时冷却，减少 `stderr` 噪音。
+
+### 本地安装与加载扩展
+
+```bash
+npm install
+npm run build
+cd extension && npm install && npm run build && cd ..
+npm link
+```
+
+随后在 Chrome 打开 `chrome://extensions`，开启「开发者模式」，点「加载未打包的扩展程序」，选中本仓库的 `extension/` 目录即可。
+
+---
+
+## 上游原始文档（OpenCLI）
 
 > **把任意网站变成 CLI & 在你的登录态浏览器上跑 Browser Use。**
 > 把网站和浏览器会话，统一变成适合人类与 AI Agent 使用的确定性接口。

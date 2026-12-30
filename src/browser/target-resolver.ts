@@ -38,6 +38,8 @@ export interface ResolveOptions {
    * Ignored when `nth` is also set (`nth` wins).
    */
   firstOnMulti?: boolean;
+  /** Dispatch change and blur events after filling an input/textarea/contenteditable element. */
+  blur?: boolean;
 }
 
 /** Tier the resolver traversed to land the target. Callers may surface this to agents. */

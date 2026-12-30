@@ -808,6 +808,7 @@ describe('BasePage native input routing', () => {
 
     await expect(page.uploadFiles('#file', ['/tmp/receipt.pdf'])).resolves.toEqual({
       uploaded: true,
+      method: 'cdp',
       files: 1,
       file_names: ['receipt.pdf'],
       target: '#file',

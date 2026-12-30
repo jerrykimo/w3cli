@@ -88,7 +88,7 @@ describe('doctor report rendering', () => {
       issues: [],
     }));
 
-    expect(text).toContain('[OK] Daemon: running on port 19825');
+    expect(text).toContain('[OK] Daemon: running on port 19835');
     expect(text).toContain('(v1.7.9)');
     expect(text).toContain('[OK] Extension: connected (v1.6.8)');
     expect(text).toContain('Everything looks good!');
@@ -107,7 +107,7 @@ describe('doctor report rendering', () => {
       issues: ['Stale daemon detected: daemon v1.7.6 != CLI v1.7.9.\n  Run: opencli daemon restart'],
     }));
 
-    expect(text).toContain('[WARN] Daemon: running on port 19825 (v1.7.6, stale; CLI v1.7.9)');
+    expect(text).toContain('[WARN] Daemon: running on port 19835 (v1.7.6, stale; CLI v1.7.9)');
     expect(text).toContain('Run: opencli daemon restart');
     expect(text).not.toContain('Everything looks good!');
   });
@@ -133,7 +133,7 @@ describe('doctor report rendering', () => {
       issues: ['Daemon is running but the Chrome extension is not connected.'],
     }));
 
-    expect(text).toContain('[OK] Daemon: running on port 19825');
+    expect(text).toContain('[OK] Daemon: running on port 19835');
     expect(text).toContain('[MISSING] Extension: not connected');
   });
 

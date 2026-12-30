@@ -85,7 +85,7 @@ describe('createLinkedAdapterRegistrar', () => {
       const outsideFile = path.join(root, 'outside', 'hello.js');
 
       expect(capturedCallback!({ path: '@jackwener/opencli/registry', importer: linkedFile })).toEqual({
-        path: `${process.cwd()}::@jackwener/opencli/registry`,
+        path: `${process.cwd()}::w3cli/registry`,
       });
       expect(capturedCallback!({ path: '@jackwener/opencli/registry', importer: outsideFile })).toBeUndefined();
       expect(resolveSync).toHaveBeenCalledTimes(1);

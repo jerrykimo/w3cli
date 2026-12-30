@@ -28,6 +28,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { getErrorMessage } from './errors.js';
 import { collectRegistrations, fullName, type CliCommand } from './registry.js';
 import { findPackageRoot, getCliManifestPath } from './package-paths.js';
+import { registerLinkedAdapterRoot } from './linked-adapter-hooks.js';
 import type { ManifestEntry } from './manifest-types.js';
 import { isRecord } from './utils.js';
 
@@ -201,6 +202,7 @@ export async function scanClisDir(
   if (!fs.existsSync(clisDir)) {
     return { entries: [], failures };
   }
+  await registerLinkedAdapterRoot(clisDir);
 
   for (const site of fs.readdirSync(clisDir)) {
     const siteDir = path.join(clisDir, site);

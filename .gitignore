@@ -3,6 +3,7 @@ dist/
 !extension/dist/
 *.tsbuildinfo
 .opencli/
+.w3cli/
 .worktrees/
 .mcp.json
 *.log

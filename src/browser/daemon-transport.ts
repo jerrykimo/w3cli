@@ -34,6 +34,7 @@ export interface DaemonStatus {
   extensionId?: string;
   extensionVersion?: string;
   extensionCompatRange?: string;
+  fileSchemeAccess?: boolean;
   allowedExtensionIds?: string[];
   contextId?: string;
   profileRequired?: boolean;
@@ -53,6 +54,7 @@ export interface BrowserProfileStatus {
   extensionConnected: boolean;
   extensionVersion?: string;
   extensionCompatRange?: string;
+  fileSchemeAccess?: boolean;
   pending: number;
   lastSeenAt?: number;
 }

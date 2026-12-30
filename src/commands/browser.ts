@@ -708,6 +708,44 @@ export function registerBrowserCommands(program: Command): Command {
           ...(bindTabId !== undefined && { bindTabId }),
           ...(url && { url }),
         });
+        const boundObj = (data && typeof data === 'object') ? data as Record<string, unknown> : null;
+        const boundIdentity = boundObj?.identity && typeof boundObj.identity === 'object'
+          ? boundObj.identity as { tabId?: number }
+          : null;
+        const actualTabId = boundIdentity?.tabId;
+        const actualUrl = typeof boundObj?.url === 'string' ? boundObj.url : undefined;
+        const actualPage = typeof boundObj?.page === 'string' ? boundObj.page : undefined;
+        const normalizeBindUrl = (rawUrl?: string): string => {
+          if (!rawUrl) return '';
+          try {
+            const parsed = new URL(rawUrl);
+            if ((parsed.protocol === 'https:' && parsed.port === '443') || (parsed.protocol === 'http:' && parsed.port === '80')) {
+              parsed.port = '';
+            }
+            const pathname = parsed.pathname === '/' ? '' : parsed.pathname;
+            return `${parsed.protocol}//${parsed.host}${pathname}${parsed.search}${parsed.hash}`;
+          } catch {
+            return String(rawUrl);
+          }
+        };
+        let mismatchReason = '';
+        if (bindTabId !== undefined && actualTabId !== bindTabId) {
+          mismatchReason = `Requested tabId ${bindTabId}, but extension bound tabId ${actualTabId ?? 'unknown'} (${actualUrl ?? 'unknown URL'}).`;
+        } else if (url !== undefined && normalizeBindUrl(actualUrl) !== normalizeBindUrl(url)) {
+          mismatchReason = `Requested URL "${url}", but extension bound "${actualUrl ?? 'unknown URL'}" (tabId ${actualTabId ?? 'unknown'}).`;
+        } else if (page !== undefined && actualPage && actualPage !== page) {
+          mismatchReason = `Requested page "${page}", but extension bound "${actualPage}" (${actualUrl ?? 'unknown URL'}).`;
+        }
+        if (mismatchReason) {
+          await sendCommand('close-window', { session, surface: 'browser', ...(contextId && { contextId }) }).catch(() => undefined);
+          saveBrowserTargetState(undefined, getBrowserScope(session, contextId));
+          emitFailure({
+            code: 'bound_tab_mismatch',
+            message: `Bind aborted and detached: ${mismatchReason}`,
+            hint: 'Make sure the W3CLI Chrome extension is up to date and the target tab exists.',
+          });
+          return;
+        }
         saveBrowserTargetState(undefined, getBrowserScope(session, contextId));
         emitResult({ session, ...((data && typeof data === 'object') ? data as Record<string, unknown> : { data }) });
       },
@@ -1347,9 +1385,29 @@ export function registerBrowserCommands(program: Command): Command {
       .alias('goto')
       .argument('<url>')
       .option('--fresh', 'Create a new automation tab instead of reusing an existing one')
+      .option('--group <title>', 'Put the opened tab into a Chrome tab group with this title')
+      .option('--group-color <color>', 'Chrome tab group color (grey|blue|red|yellow|green|pink|purple|cyan|orange)')
       .description('Open URL in the browser session'),
   )
-    .action(browserAction(async (page, url, opts: { fresh?: boolean } = {}) => {
+    .action(browserAction(async (page, url, opts: { fresh?: boolean; group?: string; groupColor?: string } = {}, command?: Command) => {
+      const profileRoute = profileRouteParams(getBrowserProfileSelection(command));
+      const callNativeChrome = (chromeMethod: string, chromeArgs: unknown[]) => sendCommand('chrome-call', {
+        surface: 'browser',
+        ...profileRoute,
+        chromeMethod,
+        chromeArgs,
+      });
+      let beforeTabIds: Set<number> | null = null;
+      if (opts.group && opts.fresh) {
+        try {
+          const existing = await callNativeChrome('tabs.query', [{}]);
+          if (Array.isArray(existing)) {
+            beforeTabIds = new Set(
+              existing.map((t: { id?: unknown }) => t?.id).filter((id): id is number => Number.isInteger(id)),
+            );
+          }
+        } catch { /* best-effort */ }
+      }
       if (opts.fresh) {
         if (!/^https?:\/\//.test(url) || !URL.canParse(url)) {
           return emitFailure({ code: 'invalid_args', message: 'Expected an absolute HTTP or HTTPS URL for --fresh.' }, EXIT_CODES.USAGE_ERROR);
@@ -1372,9 +1430,90 @@ export function registerBrowserCommands(program: Command): Command {
         try { await page.evaluate(NETWORK_INTERCEPTOR_JS); } catch { /* non-fatal */ }
       }
       const currentUrl = await page.getCurrentUrl?.() ?? url;
+      let groupMeta: Record<string, unknown> = {};
+      if (typeof opts.group === 'string' && opts.group.trim()) {
+        const groupTitle = opts.group.trim();
+        const groupColor = typeof opts.groupColor === 'string' && opts.groupColor.trim() ? opts.groupColor.trim() : undefined;
+        let handledNatively = false;
+        try {
+          const nativeGroupRes = await sendCommand('set-tab-group', {
+            session: getBrowserSession(command),
+            surface: 'browser',
+            ...profileRoute,
+            ...(page.getActivePage?.() ? { page: page.getActivePage?.() } : {}),
+            groupTitle,
+            ...(groupColor ? { groupColor } : {}),
+          });
+          if (nativeGroupRes && typeof nativeGroupRes === 'object' && (nativeGroupRes as { grouped?: unknown }).grouped === true) {
+            groupMeta = nativeGroupRes as Record<string, unknown>;
+            handledNatively = true;
+          }
+        } catch (nativeErr) {
+          const msg = nativeErr instanceof Error ? nativeErr.message : String(nativeErr);
+          if (!/Unknown action:\s*set-tab-group/i.test(msg)) {
+            groupMeta = { grouped: false, groupWarning: msg };
+            handledNatively = true;
+          }
+        }
+        if (!handledNatively) {
+          const normUrl = (raw: unknown): string => {
+            try {
+              const p = new URL(String(raw || ''));
+              if ((p.protocol === 'https:' && p.port === '443') || (p.protocol === 'http:' && p.port === '80')) p.port = '';
+              return `${p.protocol}//${p.host}${p.pathname === '/' ? '' : p.pathname}${p.search}${p.hash}`;
+            } catch {
+              return String(raw || '');
+            }
+          };
+          try {
+            const allTabs = await callNativeChrome('tabs.query', [{}]);
+            const candidates = Array.isArray(allTabs)
+              ? (allTabs as Array<{ id?: number; url?: string; active?: boolean; windowId?: number }>).filter((t) => Number.isInteger(t?.id))
+              : [];
+            const targetNorm = normUrl(currentUrl);
+            const freshMatches = beforeTabIds ? candidates.filter((t) => !beforeTabIds!.has(t.id!)) : [];
+            const pool = freshMatches.length > 0 ? freshMatches : candidates;
+            const urlMatches = pool.filter((t) => normUrl(t.url) === targetNorm || t.url === currentUrl);
+            const chosen = urlMatches.length === 1
+              ? urlMatches[0]
+              : urlMatches.find((t) => t.active) ?? urlMatches[urlMatches.length - 1]
+                ?? (freshMatches.length === 1 ? freshMatches[0] : undefined);
+            if (!chosen) {
+              groupMeta = { grouped: false, groupWarning: `Could not uniquely locate Chrome tabId for ${currentUrl} to apply --group "${groupTitle}".` };
+            } else {
+              let targetGroupId: unknown;
+              try {
+                const existingGroups = await callNativeChrome('tabGroups.query', [{ windowId: chosen.windowId }]);
+                const matchedGroup = Array.isArray(existingGroups)
+                  ? (existingGroups as Array<{ id?: number; title?: string }>).find((g) => g?.title === groupTitle && Number.isInteger(g?.id))
+                  : undefined;
+                if (matchedGroup) {
+                  targetGroupId = await callNativeChrome('tabs.group', [{ tabIds: [chosen.id], groupId: matchedGroup.id }]);
+                }
+              } catch { /* fall back to creating a new group */ }
+              if (!Number.isInteger(targetGroupId)) {
+                targetGroupId = await callNativeChrome('tabs.group', [{ tabIds: [chosen.id], createProperties: { windowId: chosen.windowId } }]);
+              }
+              await callNativeChrome('tabGroups.update', [
+                targetGroupId,
+                { title: groupTitle, ...(groupColor ? { color: groupColor } : {}) },
+              ]);
+              groupMeta = { grouped: true, groupId: targetGroupId, groupTitle, chromeTabId: chosen.id };
+            }
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            const code = err && typeof err === 'object' ? (err as { code?: string }).code : undefined;
+            const hint = code === 'managed_resource_conflict'
+              ? 'Load the W3CLI extension (or disable "Group browser tabs" in the extension popup) to use custom --group names.'
+              : msg;
+            groupMeta = { grouped: false, groupWarning: hint };
+          }
+        }
+      }
       emitResult({
         url: currentUrl,
         ...(page.getActivePage?.() ? { page: page.getActivePage?.() } : {}),
+        ...groupMeta,
       });
     }));
 
@@ -1690,12 +1829,63 @@ export function registerBrowserCommands(program: Command): Command {
     try {
       const command = args.at(-1) as Command;
       const method = args[0] as string | undefined;
-      const chromeArgs = mode === 'chrome-call' ? JSON.parse(args[1]) : [];
-      if (!Array.isArray(chromeArgs)) throw Object.assign(new Error('Chrome arguments must be a JSON array.'), { code: 'invalid_args' });
+      const opts = (mode === 'chrome-call' && args[2] && typeof args[2] === 'object')
+        ? args[2] as { file?: string; stdin?: boolean; urlMatch?: string }
+        : {};
+      let chromeArgs: unknown[] = [];
+      if (mode === 'chrome-call') {
+        const rawInline = args[1] as string | undefined;
+        const hasFile = opts.file !== undefined;
+        const hasStdin = opts.stdin === true;
+        if ([rawInline !== undefined, hasFile, hasStdin].filter(Boolean).length > 1) {
+          emitFailure({ code: 'usage_error', message: 'Pass only one of [args], --file <path>, or --stdin.' }, EXIT_CODES.USAGE_ERROR);
+          return;
+        }
+        let rawJsonText: string | null = null;
+        if (hasFile || hasStdin || rawInline === '-') {
+          rawJsonText = await readCliInputText({
+            file: opts.file,
+            stdin: hasStdin,
+            inline: rawInline,
+            label: 'JSON arguments for "browser chrome call"',
+          });
+          if (rawJsonText === null) return;
+        } else if (rawInline !== undefined) {
+          rawJsonText = rawInline;
+        }
+        const trimmed = rawJsonText === null ? '' : rawJsonText.replace(/^\uFEFF/, '').trim();
+        const isQueryMethod = method === 'tabs.query' || method === 'tabGroups.query';
+        if (!trimmed) {
+          chromeArgs = isQueryMethod ? [{}] : [];
+        } else {
+          const parsed = JSON.parse(trimmed) as unknown;
+          if (Array.isArray(parsed)) {
+            chromeArgs = parsed;
+          } else if (isQueryMethod && parsed && typeof parsed === 'object') {
+            chromeArgs = [parsed];
+          } else {
+            throw Object.assign(new Error('Chrome arguments must be a JSON array.'), { code: 'invalid_args' });
+          }
+        }
+      }
       const result = await sendCommand(mode, {
         surface: 'browser',
-        ...profileRouteParams(getBrowserProfileSelection(command)), chromeMethod: method, chromeArgs
+        ...profileRouteParams(getBrowserProfileSelection(command)), chromeMethod: method, chromeArgs,
       });
+      if (mode === 'chrome-call' && method === 'tabs.query' && typeof opts.urlMatch === 'string' && opts.urlMatch.trim()) {
+        const pattern = opts.urlMatch.trim();
+        const matcher = pattern.includes('*')
+          ? new RegExp('^' + pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$', 'i')
+          : null;
+        const filtered = Array.isArray(result)
+          ? (result as Array<{ url?: string }>).filter((tab) => {
+            const tabUrl = String(tab?.url || '');
+            return matcher ? matcher.test(tabUrl) : tabUrl.toLowerCase().includes(pattern.toLowerCase());
+          })
+          : result;
+        emitResult(filtered);
+        return;
+      }
       emitResult(result);
     } catch (error) {
       const err = error as Error & { code?: string };
@@ -1703,7 +1893,10 @@ export function registerBrowserCommands(program: Command): Command {
     }
   });
   nativeChrome.command('describe').argument('[method]').description('List supported methods or inspect signature and live permissions').action(nativeAction('chrome-describe'));
-  nativeChrome.command('call').argument('<method>').argument('[args]', 'JSON array of native positional arguments', '[]')
+  nativeChrome.command('call').argument('<method>').argument('[args]', 'JSON array of native positional arguments (or object / empty for tabs.query, or "-" for stdin)')
+    .option('--file <path>', 'Read JSON arguments from a local UTF-8 file')
+    .option('--stdin', 'Read JSON arguments from stdin')
+    .option('--url-match <pattern>', 'Filter tabs.query results by URL substring or wildcard pattern (*)')
     .description('Call a Chrome browser-management method; created resources persist').action(nativeAction('chrome-call'));
 
   // ── Find (structured CSS / Playwright / semantic query, agent-native) ──
@@ -2940,44 +3133,46 @@ export function registerBrowserCommands(program: Command): Command {
   ): Promise<void> => {
     const semanticWithNth = semantic ? (nth !== null ? { ...semantic, nth } : semantic) : null;
     const beforeUrl = await captureBeforeUrl(page);
+    const shouldBlur = opts?.blur === true;
 
-    const candidate = buildDaemonLocatorForCliTarget(page, explicitTarget, semantic, nth);
-    const atomic = await tryAtomicLocatorInteract(page, 'fill', candidate, { value });
-    if (atomic.handled) {
-      if (atomic.data.filled !== true || typeof atomic.data.matches_n !== 'number') {
-        throw unconfirmedCliInteract(isClear ? 'clear' : 'fill');
+    if (!shouldBlur) {
+      const candidate = buildDaemonLocatorForCliTarget(page, explicitTarget, semantic, nth);
+      const atomic = await tryAtomicLocatorInteract(page, 'fill', candidate, { value });
+      if (atomic.handled) {
+        if (atomic.data.filled !== true || typeof atomic.data.matches_n !== 'number') {
+          throw unconfirmedCliInteract(isClear ? 'clear' : 'fill');
+        }
+        if (atomic.data.verified !== false) {
+          const actual = typeof atomic.data.actual === 'string' ? atomic.data.actual : value;
+          const changes = await resolveActionChanges(page, beforeUrl, atomic.pageMeta);
+          emitResult({
+            ...(isClear ? { cleared: true } : {}),
+            filled: true,
+            verified: true,
+            ...(explicitTarget ? { target: explicitTarget } : {}),
+            ...(semanticWithNth ? { locator: semanticWithNth } : {}),
+            text: value,
+            actual,
+            length: typeof atomic.data.length === 'number' ? atomic.data.length : actual.length,
+            matches_n: atomic.data.matches_n,
+            match_level: atomic.data.match_level ?? 'exact',
+            ...(atomic.data.mode ? { mode: atomic.data.mode } : {}),
+            ...(changes ? { changes } : {}),
+          });
+          return;
+        }
+        // Controlled React/Vue inputs can reject atomic insertText while keeping
+        // a previous non-empty value; fall through to page.fillText() which retries
+        // with the native prototype value setter + input/change events.
       }
-      if (atomic.data.verified === false) {
-        emitFailure({
-          code: 'value_mismatch',
-          message: 'The input did not retain the requested value.',
-          expected: value,
-          actual: atomic.data.actual,
-        });
-        return;
-      }
-      const actual = typeof atomic.data.actual === 'string' ? atomic.data.actual : value;
-      const changes = await resolveActionChanges(page, beforeUrl, atomic.pageMeta);
-      emitResult({
-        ...(isClear ? { cleared: true } : {}),
-        filled: true,
-        verified: true,
-        ...(explicitTarget ? { target: explicitTarget } : {}),
-        ...(semanticWithNth ? { locator: semanticWithNth } : {}),
-        text: value,
-        actual,
-        length: typeof atomic.data.length === 'number' ? atomic.data.length : actual.length,
-        matches_n: atomic.data.matches_n,
-        match_level: atomic.data.match_level ?? 'exact',
-        ...(atomic.data.mode ? { mode: atomic.data.mode } : {}),
-        ...(changes ? { changes } : {}),
-      });
-      return;
     }
 
     const resolved = await resolveWriteTargetOrPrint(page, explicitTarget || undefined, opts, nth);
     if (!resolved) return;
-    const result = await page.fillText(resolved.target, value, resolved.resolveOpts);
+    const result = await page.fillText(resolved.target, value, {
+      ...resolved.resolveOpts,
+      ...(shouldBlur ? { blur: true } : {}),
+    });
     if (!result.verified) {
       emitFailure({
         code: 'value_mismatch',
@@ -3006,14 +3201,59 @@ export function registerBrowserCommands(program: Command): Command {
   addBrowserTabOption(
     addSemanticLocatorOptions(browser.command('fill'))
       .argument('[targetOrText]', 'Snapshot ref/Playwright/CSS target, or text when using --role/--name/etc.')
-      .argument('[text]', 'Text to set exactly')
+      .argument('[text]', 'Text to set exactly (omit when using --file or --stdin)')
+      .option('--file <path>', 'Read fill text from a local UTF-8 file')
+      .option('--stdin', 'Read fill text from stdin')
+      .option('--blur', 'Dispatch change and blur events after filling')
       .option('--nth <n>', 'Pick the nth match (0-based, or -1 for last)')
       .description('Set input/textarea/contenteditable text exactly and verify the value — JSON envelope {filled, verified, text, actual}'),
   )
-    .action(browserAction(async (page, targetOrText, text, opts = {}) => {
+    .action(browserAction(async (page, targetOrText, text, opts: Record<string, unknown> = {}) => {
       const nth = parseNthFlag(opts.nth);
       if (nth && typeof nth === 'object' && 'error' in nth) {
         emitFailure({ code: 'usage_error', message: nth.error }, EXIT_CODES.USAGE_ERROR);
+        return;
+      }
+      const hasFile = opts.file !== undefined;
+      const hasStdin = opts.stdin === true;
+      if (hasFile && hasStdin) {
+        emitFailure({ code: 'usage_error', message: 'Pass either --file <path> or --stdin, not both.' }, EXIT_CODES.USAGE_ERROR);
+        return;
+      }
+      if (hasFile || hasStdin) {
+        if (hasLoneExactOption(opts)) {
+          printTargetResolutionError({
+            error: {
+              code: 'usage_error',
+              message: '--exact requires a semantic locator flag such as --name, --text, --label, --placeholder, --alt, --title, or --testid.',
+            },
+          });
+          return;
+        }
+        const semantic = semanticLocatorFromOptions(opts);
+        const hasSemantic = !!semantic;
+        if (hasSemantic && targetOrText !== undefined) {
+          emitFailure({ code: 'usage_error', message: 'When using semantic locator flags with --file/--stdin, omit positional text.' }, EXIT_CODES.USAGE_ERROR);
+          return;
+        }
+        if (!hasSemantic && text !== undefined) {
+          emitFailure({ code: 'usage_error', message: 'When using --file/--stdin, pass only <target>, not inline text.' }, EXIT_CODES.USAGE_ERROR);
+          return;
+        }
+        const explicitTarget = !hasSemantic && typeof targetOrText === 'string' && targetOrText.trim() ? targetOrText.trim() : '';
+        if (!hasSemantic && !explicitTarget) {
+          emitFailure({ code: 'usage_error', message: 'Missing target. Pass a snapshot ref/Playwright/CSS selector, or semantic flags.' }, EXIT_CODES.USAGE_ERROR);
+          return;
+        }
+        const value = await readCliInputText({
+          file: opts.file,
+          stdin: hasStdin,
+          inline: undefined,
+          label: 'text for "browser fill"',
+          allowEmpty: true,
+        });
+        if (value === null) return;
+        await runFillOrClearCommand(page, explicitTarget, semantic, value, opts, nth, false);
         return;
       }
       const extracted = extractWriteTargetAndValueInputs(targetOrText, text, opts, 'text');
@@ -3902,13 +4142,114 @@ export function registerBrowserCommands(program: Command): Command {
       });
     }));
 
+  async function readCliInputText(params: {
+    file?: unknown;
+    stdin?: boolean;
+    inline?: string;
+    label: string;
+    allowEmpty?: boolean;
+  }): Promise<string | null> {
+    const { file, stdin, inline, label, allowEmpty = false } = params;
+    let text: string | null = null;
+    if (file !== undefined) {
+      const rawPath = String(file).trim();
+      if (!rawPath) {
+        emitFailure({ code: 'usage_error', message: '--file requires a non-empty file path.' }, EXIT_CODES.USAGE_ERROR);
+        return null;
+      }
+      const expanded = rawPath === '~' || rawPath.startsWith(`~${path.sep}`) || rawPath.startsWith('~/')
+        ? path.join(os.homedir(), rawPath.slice(2))
+        : rawPath;
+      const resolvedPath = path.resolve(expanded);
+      if (!fs.existsSync(resolvedPath)) {
+        emitFailure({
+          code: 'file_not_found',
+          message: `File not found: ${resolvedPath}`,
+          hint: 'Check the --file path or pass an inline value / --stdin.',
+        }, EXIT_CODES.USAGE_ERROR);
+        return null;
+      }
+      try {
+        if (!fs.statSync(resolvedPath).isFile()) {
+          emitFailure({
+            code: 'not_a_file',
+            message: `Not a regular file: ${resolvedPath}`,
+            hint: 'Pass a readable UTF-8 file path to --file.',
+          }, EXIT_CODES.USAGE_ERROR);
+          return null;
+        }
+        text = fs.readFileSync(resolvedPath, 'utf-8').replace(/^\uFEFF/, '');
+      } catch (err) {
+        emitFailure({
+          code: 'file_read_error',
+          message: `Could not read --file "${resolvedPath}": ${err instanceof Error ? err.message : String(err)}`,
+          hint: 'Check that the file exists and has read permissions.',
+        }, EXIT_CODES.EMPTY_RESULT);
+        return null;
+      }
+    } else if (stdin === true || inline === '-') {
+      try {
+        const raw = await readStdinCode(true);
+        text = raw === null ? null : raw.replace(/^\uFEFF/, '');
+      } catch (err) {
+        emitFailure({
+          code: 'stdin_read_error',
+          message: `Could not read ${label} from stdin: ${err instanceof Error ? err.message : String(err)}`,
+          hint: 'Pipe UTF-8 input to stdin or pass --file <path>.',
+        }, EXIT_CODES.EMPTY_RESULT);
+        return null;
+      }
+    } else if (inline !== undefined) {
+      text = inline;
+    } else {
+      try {
+        const raw = await readStdinCode(false);
+        text = raw === null ? null : raw.replace(/^\uFEFF/, '');
+      } catch (err) {
+        emitFailure({
+          code: 'stdin_read_error',
+          message: `Could not read ${label} from stdin: ${err instanceof Error ? err.message : String(err)}`,
+          hint: 'Pipe UTF-8 input to stdin or pass --file <path>.',
+        }, EXIT_CODES.EMPTY_RESULT);
+        return null;
+      }
+    }
+    if (text === null || (!allowEmpty && !text.trim())) {
+      emitFailure({
+        code: 'usage_error',
+        message: `Missing ${label}.`,
+        hint: 'Pass an inline value, --file <path>, --stdin, or "-" for stdin.',
+      }, EXIT_CODES.USAGE_ERROR);
+      return null;
+    }
+    return text;
+  }
+
   addBrowserTabOption(
     browser.command('eval')
-      .argument('<js>', 'JavaScript code')
+      .argument('[js]', 'JavaScript code (or "-" for stdin)')
+      .option('--file <path>', 'Read JavaScript code from a local UTF-8 file')
+      .option('--stdin', 'Read JavaScript code from stdin')
       .option('--frame <index>', 'Cross-origin iframe index from "browser frames"')
       .description('Execute JS in page context, return result'),
   )
-    .action(browserAction(async (page, js, opts) => {
+    .action(browserAction(async (page, inlineJs, opts: { file?: string; stdin?: boolean; frame?: string } = {}) => {
+      const hasFile = opts.file !== undefined;
+      const hasStdin = opts.stdin === true;
+      if ([inlineJs !== undefined, hasFile, hasStdin].filter(Boolean).length > 1) {
+        emitFailure({
+          code: 'usage_error',
+          message: 'Pass only one of [js], --file <path>, or --stdin.',
+        }, EXIT_CODES.USAGE_ERROR);
+        return;
+      }
+      const js = await readCliInputText({
+        file: opts.file,
+        stdin: hasStdin,
+        inline: inlineJs,
+        label: 'JavaScript code for "browser eval"',
+      });
+      if (js === null) return;
       let result: unknown;
       if (opts.frame !== undefined) {
         const frameIndex = Number.parseInt(opts.frame, 10);

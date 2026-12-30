@@ -48,10 +48,11 @@ export function createProgram(BUILTIN_CLIS: string, USER_CLIS: string): Command 
   const program = new Command();
   // Prevent the parent from consuming flags meant for subcommands.
   program
-    .name('opencli')
-    .description('Make any website your CLI. Zero setup. AI-powered.')
+    .name('w3cli')
+    .description('W3CLI — single-window Chrome tab-group browser controller and site adapter CLI.')
     .version(PKG_VERSION)
     .option('--profile <name>', 'Chrome profile/context alias for Browser Bridge commands')
+    .option('--quiet', 'Suppress non-essential update notices on stderr')
     .enablePositionalOptions()
     .exitOverride()
     .configureOutput({ writeErr: () => {} });

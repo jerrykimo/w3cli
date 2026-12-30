@@ -10,7 +10,19 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "declaration": true,
-    "incremental": true
+    "incremental": true,
+    "paths": {
+      "@jackwener/opencli": ["./src/main.ts"],
+      "@jackwener/opencli/registry": ["./src/registry-api.ts"],
+      "@jackwener/opencli/errors": ["./src/errors.ts"],
+      "@jackwener/opencli/types": ["./src/types.ts"],
+      "@jackwener/opencli/utils": ["./src/utils.ts"],
+      "@jackwener/opencli/logger": ["./src/logger.ts"],
+      "@jackwener/opencli/browser/*": ["./src/browser/*"],
+      "@jackwener/opencli/download": ["./src/download/index.ts"],
+      "@jackwener/opencli/download/*": ["./src/download/*"],
+      "@jackwener/opencli/pipeline": ["./src/pipeline/index.ts"]
+    }
   },
   "include": [
     "src/**/*.ts"

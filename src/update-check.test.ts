@@ -182,7 +182,7 @@ describe('independent update schedules', () => {
     vi.doMock('node:os', () => ({ ...os, homedir: () => cacheHome }));
     vi.stubEnv('CI', '');
     vi.stubEnv('CONTINUOUS_INTEGRATION', '');
-    const cacheDir = path.join(cacheHome, '.opencli');
+    const cacheDir = path.join(cacheHome, '.w3cli');
     const cacheFile = path.join(cacheDir, 'update-check.json');
     fs.mkdirSync(cacheDir);
     fs.writeFileSync(cacheFile, JSON.stringify({ currentExtensionVersion: '1.0.0', extensionLastSeenAt: Date.now() }));

@@ -84,6 +84,7 @@ type ExtensionProfileConnection = {
   ws: WebSocket;
   extensionVersion: string | null;
   extensionCompatRange: string | null;
+  fileSchemeAccess: boolean | null;
   lastSeenAt: number;
 };
 
@@ -281,6 +282,7 @@ function registerExtensionConnection(
     ws,
     extensionVersion: current?.ws === ws ? current.extensionVersion : null,
     extensionCompatRange: current?.ws === ws ? current.extensionCompatRange : null,
+    fileSchemeAccess: current?.ws === ws ? current.fileSchemeAccess : null,
     lastSeenAt: Date.now(),
   };
   extensionProfiles.set(contextId, connection);
@@ -394,6 +396,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
       extensionConnected: true,
       extensionVersion: profile.extensionVersion ?? undefined,
       extensionCompatRange: profile.extensionCompatRange ?? undefined,
+      ...(typeof profile.fileSchemeAccess === 'boolean' ? { fileSchemeAccess: profile.fileSchemeAccess } : {}),
       pending: [...pending.values()].filter((entry) => entry.contextId === profile.contextId).length,
       lastSeenAt: profile.lastSeenAt,
     }));
@@ -406,6 +409,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
       extensionId: route.connection?.extensionId ?? undefined,
       extensionVersion: route.connection?.extensionVersion ?? undefined,
       extensionCompatRange: route.connection?.extensionCompatRange ?? undefined,
+      ...(typeof route.connection?.fileSchemeAccess === 'boolean' ? { fileSchemeAccess: route.connection.fileSchemeAccess } : {}),
       allowedExtensionIds: allowedExtensionIdList,
       contextId: route.connection?.contextId ?? requestedContextId,
       profileRequired: route.errorCode === 'profile_required',
@@ -730,6 +734,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
         const { connection } = registration;
         connection.extensionVersion = typeof msg.version === 'string' ? msg.version : null;
         connection.extensionCompatRange = typeof msg.compatRange === 'string' ? msg.compatRange : null;
+        connection.fileSchemeAccess = typeof msg.fileSchemeAccess === 'boolean' ? msg.fileSchemeAccess : null;
         connection.lastSeenAt = Date.now();
         if (connection.extensionVersion) recordExtensionVersion(connection.extensionVersion);
         log.info(`[daemon] Extension profile connected: ${connection.contextId} (${connection.extensionId})`);

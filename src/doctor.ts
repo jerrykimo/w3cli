@@ -72,6 +72,7 @@ export type DoctorReport = {
   extensionFlaky?: boolean;
   extensionId?: string;
   extensionVersion?: string;
+  fileSchemeAccess?: boolean | null;
   extensionOutdated?: boolean;
   latestExtensionVersion?: string;
   allowedExtensionIds?: string[];
@@ -128,6 +129,7 @@ export async function runBrowserDoctor(opts: DoctorOptions = {}): Promise<Doctor
   const profiles = health.status?.profiles;
   const extensionId = health.status?.extensionId;
   const extensionVersion = health.status?.extensionVersion;
+  const fileSchemeAccess = typeof health.status?.fileSchemeAccess === 'boolean' ? health.status.fileSchemeAccess : null;
   const allowedExtensionIds = health.status?.allowedExtensionIds;
   let extensionOutdated = false;
   const adapterShadows = findShadowedUserAdapters();
@@ -168,11 +170,11 @@ export async function runBrowserDoctor(opts: DoctorOptions = {}): Promise<Doctor
         : '';
       issues.push(
         'Daemon is running but the Chrome/Chromium extension is not connected.\n' +
-        'If the extension is already installed, try: opencli daemon restart\n' +
+        'If the extension is already installed, try: w3cli daemon restart\n' +
         'If the extension is not installed:\n' +
-        '  1. Download from https://github.com/jackwener/opencli/releases\n' +
+        '  1. Build or download W3CLI extension from https://github.com/jerrykimo/w3cli\n' +
         '  2. Open chrome://extensions/ → Enable Developer Mode\n' +
-        '  3. Click "Load unpacked" → select the extension folder' +
+        '  3. Click "Load unpacked" → select the extension/ folder' +
         allowlistNote,
       );
     }
@@ -256,6 +258,12 @@ export async function runBrowserDoctor(opts: DoctorOptions = {}): Promise<Doctor
       }
     }
   }
+  if (extensionConnected && fileSchemeAccess === false) {
+    issues.push(
+      'Chrome extension "Allow access to file URLs" is disabled (files <= 50 MiB still upload via DataTransfer fallback; ' +
+      'enable it in chrome://extensions → W3CLI → Details for direct large-file upload).',
+    );
+  }
   if (adapterShadows.length > 0) {
     issues.push(formatAdapterShadowIssue(adapterShadows));
   }
@@ -271,6 +279,7 @@ export async function runBrowserDoctor(opts: DoctorOptions = {}): Promise<Doctor
     extensionFlaky,
     extensionId,
     extensionVersion,
+    fileSchemeAccess,
     extensionOutdated,
     latestExtensionVersion,
     allowedExtensionIds,
@@ -282,7 +291,7 @@ export async function runBrowserDoctor(opts: DoctorOptions = {}): Promise<Doctor
 }
 
 export function renderBrowserDoctorReport(report: DoctorReport): string {
-  const lines = [`opencli v${report.cliVersion ?? 'unknown'} doctor` + ` (${getRuntimeLabel()})`, ''];
+  const lines = [`w3cli v${report.cliVersion ?? 'unknown'} doctor` + ` (${getRuntimeLabel()})`, ''];
 
   // Daemon status
   const daemonIcon = report.daemonFlaky
@@ -315,6 +324,13 @@ export function renderBrowserDoctorReport(report: DoctorReport): string {
     ? 'unstable (connected during live check, then disconnected)'
     : report.extensionConnected ? 'connected' : 'not connected';
   lines.push(`${extIcon} Extension: ${extLabel}${extVersion}`);
+  if (report.extensionConnected && typeof report.fileSchemeAccess === 'boolean') {
+    const fileIcon = report.fileSchemeAccess ? '[OK]' : '[WARN]';
+    const fileLabel = report.fileSchemeAccess
+      ? 'enabled ("Allow access to file URLs")'
+      : 'disabled (enable "Allow access to file URLs" in chrome://extensions → W3CLI → Details for direct large-file uploads)';
+    lines.push(`${fileIcon} File URL access: ${fileLabel}`);
+  }
 
   if (report.allowedExtensionIds?.length) {
     lines.push(`[OK] Extension allowlist: ${report.allowedExtensionIds.join(', ')}`);

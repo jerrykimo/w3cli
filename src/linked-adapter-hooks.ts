@@ -30,8 +30,30 @@ export function isPathInsideDir(childPath: string, rootDir: string): boolean {
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
 
+const HOST_PACKAGE_NAME = (() => {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf-8'));
+    if (typeof pkg?.name === 'string' && pkg.name.trim()) return pkg.name.trim();
+  } catch { /* fall back */ }
+  return 'w3cli';
+})();
+
 export function isHostOpencliSpecifier(specifier: string): boolean {
-  return specifier === '@jackwener/opencli' || specifier.startsWith('@jackwener/opencli/');
+  return specifier === '@jackwener/opencli'
+    || specifier.startsWith('@jackwener/opencli/')
+    || specifier === 'w3cli'
+    || specifier.startsWith('w3cli/');
+}
+
+function rewriteHostSpecifier(specifier: string, targetName = HOST_PACKAGE_NAME): string {
+  if (specifier === '@jackwener/opencli' || specifier === 'w3cli') return targetName;
+  if (specifier.startsWith('@jackwener/opencli/')) {
+    return `${targetName}/${specifier.slice('@jackwener/opencli/'.length)}`;
+  }
+  if (specifier.startsWith('w3cli/')) {
+    return `${targetName}/${specifier.slice('w3cli/'.length)}`;
+  }
+  return specifier;
 }
 
 /** Check if targetPath itself is a symlink or junction (stripping any trailing separator). */
@@ -95,6 +117,7 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 let hostPkgUrl = '';
+let hostPkgName = 'w3cli';
 let acornParse = null;
 const roots = new Set();
 const NODE_MODULES_RE = /(?:^|[\\\\/])node_modules(?:[\\\\/]|$)/i;
@@ -132,6 +155,7 @@ function hasTopLevelEsmSyntax(source) {
 
 export function initialize(data) {
   hostPkgUrl = data.hostPkgUrl;
+  if (typeof data.hostPkgName === 'string' && data.hostPkgName) hostPkgName = data.hostPkgName;
   for (const r of data.roots) roots.add(normalize(r));
   data.port.on('message', (msg) => {
     if (msg && typeof msg.root === 'string') {
@@ -175,11 +199,15 @@ function nearestPackageTypeState(filePath) {
 }
 
 export async function resolve(specifier, context, nextResolve) {
-  if (
-    (specifier === '@jackwener/opencli' || specifier.startsWith('@jackwener/opencli/'))
-    && isInsideLinkedRoot(context.parentURL)
-  ) {
-    return nextResolve(specifier, { ...context, parentURL: hostPkgUrl });
+  const isHost = specifier === '@jackwener/opencli' || specifier.startsWith('@jackwener/opencli/')
+    || specifier === 'w3cli' || specifier.startsWith('w3cli/');
+  if (isHost && isInsideLinkedRoot(context.parentURL)) {
+    const rewritten = specifier === '@jackwener/opencli' || specifier === 'w3cli'
+      ? hostPkgName
+      : specifier.startsWith('@jackwener/opencli/')
+        ? hostPkgName + '/' + specifier.slice('@jackwener/opencli/'.length)
+        : hostPkgName + '/' + specifier.slice('w3cli/'.length);
+    return nextResolve(rewritten, { ...context, parentURL: hostPkgUrl });
   }
   return nextResolve(specifier, context);
 }
@@ -289,9 +317,9 @@ export function createLinkedAdapterRegistrar(deps: LinkedAdapterRegistrarDeps = 
         bun.plugin({
           name: 'opencli-linked-adapters',
           setup(build) {
-            build.onResolve({ filter: /^@jackwener\/opencli(?:\/.*)?$/ }, (args) => {
+            build.onResolve({ filter: /^(?:@jackwener\/opencli|w3cli)(?:\/.*)?$/ }, (args) => {
               if (!isLocationInsideLinkedRoots(args.importer)) return undefined;
-              return { path: bun.resolveSync!(args.path, packageRoot) };
+              return { path: bun.resolveSync!(rewriteHostSpecifier(args.path), packageRoot) };
             });
           },
         });
@@ -312,7 +340,7 @@ export function createLinkedAdapterRegistrar(deps: LinkedAdapterRegistrarDeps = 
         syncHandle = registerHooks({
           resolve(specifier, context, nextResolve) {
             if (isHostOpencliSpecifier(specifier) && context.parentURL?.startsWith('file:') && isLocationInsideLinkedRoots(context.parentURL)) {
-              return nextResolve(specifier, { ...context, parentURL: hostPkgUrl });
+              return nextResolve(rewriteHostSpecifier(specifier), { ...context, parentURL: hostPkgUrl });
             }
             return nextResolve(specifier, context);
           },
@@ -334,6 +362,7 @@ export function createLinkedAdapterRegistrar(deps: LinkedAdapterRegistrarDeps = 
           parentURL: import.meta.url,
           data: {
             hostPkgUrl,
+            hostPkgName: HOST_PACKAGE_NAME,
             roots: [...linkedRoots],
             port: port2,
           },

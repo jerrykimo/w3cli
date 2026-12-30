@@ -15,7 +15,7 @@ export function resolveHostOpencliRoot(startFile = fileURLToPath(import.meta.url
     if (fs.existsSync(pkgPath)) {
       try {
         const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
-        if (pkg?.name === '@jackwener/opencli') {
+        if (pkg?.name === 'w3cli' || pkg?.name === '@jackwener/opencli') {
           return dir;
         }
       } catch {
@@ -86,8 +86,9 @@ export function linkHostOpencli(baseDir: string): boolean {
     if (current && !current.isSymbolicLink()) {
       // Only a real npm-installed copy is eligible for migration.
       const manifest = path.join(targetLink, 'package.json');
+      const pkgName = JSON.parse(fs.readFileSync(manifest, 'utf8')).name;
       if (!current.isDirectory() || !fs.lstatSync(manifest).isFile() ||
-          JSON.parse(fs.readFileSync(manifest, 'utf8')).name !== '@jackwener/opencli') {
+          (pkgName !== 'w3cli' && pkgName !== '@jackwener/opencli')) {
         throw new Error(`Refusing to replace unrelated data at ${targetLink}`);
       }
     }

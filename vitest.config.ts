@@ -40,9 +40,26 @@ function collectAdapterTestPartition(): { pure: string[]; isolated: string[] } {
 const adapterTests = collectAdapterTestPartition();
 
 export default defineConfig({
+  resolve: {
+    alias: [
+      { find: /^@jackwener\/opencli$/, replacement: path.join(ROOT, 'src/main.ts') },
+      { find: /^@jackwener\/opencli\/registry$/, replacement: path.join(ROOT, 'src/registry-api.ts') },
+      { find: /^@jackwener\/opencli\/errors$/, replacement: path.join(ROOT, 'src/errors.ts') },
+      { find: /^@jackwener\/opencli\/types$/, replacement: path.join(ROOT, 'src/types.ts') },
+      { find: /^@jackwener\/opencli\/utils$/, replacement: path.join(ROOT, 'src/utils.ts') },
+      { find: /^@jackwener\/opencli\/logger$/, replacement: path.join(ROOT, 'src/logger.ts') },
+      { find: /^@jackwener\/opencli\/browser\/cdp$/, replacement: path.join(ROOT, 'src/browser/cdp.ts') },
+      { find: /^@jackwener\/opencli\/browser\/page$/, replacement: path.join(ROOT, 'src/browser/page.ts') },
+      { find: /^@jackwener\/opencli\/browser\/utils$/, replacement: path.join(ROOT, 'src/browser/utils.ts') },
+      { find: /^@jackwener\/opencli\/download$/, replacement: path.join(ROOT, 'src/download/index.ts') },
+      { find: /^@jackwener\/opencli\/download\/(.+)$/, replacement: path.join(ROOT, 'src/download/$1.ts') },
+      { find: /^@jackwener\/opencli\/pipeline$/, replacement: path.join(ROOT, 'src/pipeline/index.ts') },
+    ],
+  },
   test: {
     projects: [
       {
+        extends: true,
         test: {
           name: 'unit',
           include: ['src/**/*.test.ts'],
@@ -51,6 +68,7 @@ export default defineConfig({
         },
       },
       {
+        extends: true,
         test: {
           name: 'extension',
           pool: 'threads',
@@ -59,6 +77,7 @@ export default defineConfig({
         },
       },
       {
+        extends: true,
         test: {
           name: 'adapter',
           pool: 'threads',
@@ -69,6 +88,7 @@ export default defineConfig({
       },
       ...(adapterTests.isolated.length > 0
         ? [{
+            extends: true,
             test: {
               name: 'adapter-isolated',
               pool: 'threads',
@@ -79,6 +99,7 @@ export default defineConfig({
           }]
         : []),
       {
+        extends: true,
         test: {
           name: 'e2e-fixed-port',
           include: ['tests/e2e/browser-tabs.test.ts', 'tests/e2e/daemon-transport.test.ts'],
@@ -87,6 +108,7 @@ export default defineConfig({
         },
       },
       {
+        extends: true,
         test: {
           name: 'e2e',
           include: [
@@ -103,6 +125,7 @@ export default defineConfig({
         },
       },
       {
+        extends: true,
         test: {
           name: 'smoke',
           include: ['tests/smoke/**/*.test.ts'],

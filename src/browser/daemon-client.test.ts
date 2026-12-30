@@ -203,7 +203,7 @@ describe('daemon-client', () => {
 
   it('tolerates OPENCLI_DAEMON_PORT when it equals the default port (launchers inject it, #2068)', async () => {
     vi.resetModules();
-    vi.stubEnv('OPENCLI_DAEMON_PORT', '19825');
+    vi.stubEnv('OPENCLI_DAEMON_PORT', '19835');
     const status = {
       ok: true,
       pid: 1,
@@ -211,7 +211,7 @@ describe('daemon-client', () => {
       extensionConnected: true,
       pending: 0,
       memoryMB: 1,
-      port: 19825,
+      port: 19835,
     };
     vi.mocked(fetch).mockResolvedValue({
       ok: true,

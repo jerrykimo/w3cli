@@ -350,3 +350,142 @@ export function buildPasteDispatchJs(
     }
   })()`;
 }
+
+export const MAX_UPLOAD_FALLBACK_FILE_BYTES = 50 * 1024 * 1024;
+export const MAX_UPLOAD_FALLBACK_TOTAL_BYTES = 80 * 1024 * 1024;
+export const UPLOAD_FALLBACK_CHUNK_BYTES = 480 * 1024;
+
+/**
+ * Read local files into base64 chunks sized safely below the daemon's 1 MB HTTP limit
+ * for `browser upload` DataTransfer fallback when Chrome denies DOM.setFileInputFiles.
+ */
+export function prepareUploadFallbackFiles(rawFiles: string[]): { files: PreparedPasteFile[]; totalBytes: number } {
+  const inputs = Array.isArray(rawFiles) ? rawFiles : [];
+  if (inputs.length === 0) {
+    throw new ArgumentError('At least one file path is required.');
+  }
+  const prepared: PreparedPasteFile[] = [];
+  let totalBytes = 0;
+  for (const input of inputs) {
+    const filePath = path.resolve(expandHomePath(String(input)));
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile()) {
+      throw new ArgumentError(`Not a regular file: ${filePath}`);
+    }
+    if (stat.size > MAX_UPLOAD_FALLBACK_FILE_BYTES) {
+      throw new ArgumentError(`File exceeds ${Math.round(MAX_UPLOAD_FALLBACK_FILE_BYTES / (1024 * 1024))} MiB DataTransfer fallback limit: ${filePath} (${stat.size} bytes)`);
+    }
+    totalBytes += stat.size;
+    if (totalBytes > MAX_UPLOAD_FALLBACK_TOTAL_BYTES) {
+      throw new ArgumentError(`Total upload fallback payload exceeds ${Math.round(MAX_UPLOAD_FALLBACK_TOTAL_BYTES / (1024 * 1024))} MiB limit.`);
+    }
+    const buf = fs.readFileSync(filePath);
+    const chunks: string[] = [];
+    if (buf.length === 0) {
+      chunks.push('');
+    } else {
+      for (let offset = 0; offset < buf.length; offset += UPLOAD_FALLBACK_CHUNK_BYTES) {
+        chunks.push(buf.subarray(offset, offset + UPLOAD_FALLBACK_CHUNK_BYTES).toString('base64'));
+      }
+    }
+    prepared.push({
+      path: filePath,
+      name: path.basename(filePath),
+      mime: inferPasteMimeType(filePath),
+      size: buf.length,
+      lastModified: Math.trunc(stat.mtimeMs),
+      chunks,
+    });
+  }
+  return { files: prepared, totalBytes };
+}
+
+export function buildUploadFileInputDispatchJs(
+  stagingKey: string | null,
+  filesMeta: PasteDispatchFileMeta[],
+  selector: string,
+): string {
+  return `(() => {
+    const stagingKey = ${JSON.stringify(stagingKey)};
+    const filesMeta = ${JSON.stringify(filesMeta)};
+    const selector = ${JSON.stringify(selector)};
+    const cleanup = () => {
+      if (stagingKey) {
+        try { delete window[stagingKey]; } catch {}
+      }
+    };
+    try {
+      if (typeof DataTransfer === 'undefined' || typeof File === 'undefined') {
+        return { ok: false, error: 'Page environment does not support DataTransfer/File APIs.' };
+      }
+      const el = (selector && document.querySelector(selector)) || window.__resolved;
+      if (!el || el.nodeType !== 1 || String(el.tagName || '').toLowerCase() !== 'input' || String(el.getAttribute('type') || '').toLowerCase() !== 'file') {
+        return { ok: false, error: 'Upload target is not an input[type=file] element.' };
+      }
+      const decodeChunks = (chunks) => {
+        const parts = [];
+        let total = 0;
+        for (const b64 of chunks) {
+          if (!b64) continue;
+          const binary = atob(b64);
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+          parts.push(bytes);
+          total += bytes.length;
+        }
+        const merged = new Uint8Array(total);
+        let offset = 0;
+        for (const part of parts) {
+          merged.set(part, offset);
+          offset += part.length;
+        }
+        return merged;
+      };
+      const staged = stagingKey ? window[stagingKey] : null;
+      const dt = new DataTransfer();
+      const builtNames = [];
+      for (let i = 0; i < filesMeta.length; i++) {
+        const meta = filesMeta[i];
+        const chunks = Array.isArray(meta.inlineChunks)
+          ? meta.inlineChunks
+          : (staged && Array.isArray(staged[i]) ? staged[i] : null);
+        if (!chunks || chunks.length !== meta.chunkCount) {
+          return { ok: false, error: 'Incomplete staged chunks for file ' + meta.name };
+        }
+        const bytes = decodeChunks(chunks);
+        const file = new File([bytes], meta.name, {
+          type: meta.mime,
+          lastModified: meta.lastModified,
+        });
+        dt.items.add(file);
+        builtNames.push(file.name);
+      }
+      const doc = el.ownerDocument || document;
+      const view = doc.defaultView || window;
+      const proto = (view.HTMLInputElement || HTMLInputElement).prototype;
+      const filesSetter = Object.getOwnPropertyDescriptor(proto, 'files')?.set;
+      if (filesSetter) {
+        filesSetter.call(el, dt.files);
+      } else {
+        el.files = dt.files;
+      }
+      el.dispatchEvent(new view.Event('input', { bubbles: true }));
+      el.dispatchEvent(new view.Event('change', { bubbles: true }));
+      const attachedNames = [];
+      try {
+        if (el.files) {
+          for (let i = 0; i < el.files.length; i++) attachedNames.push(el.files[i].name || '');
+        }
+      } catch (_) {}
+      return {
+        ok: true,
+        files: attachedNames.length || dt.files.length,
+        file_names: attachedNames.length ? attachedNames : builtNames,
+      };
+    } catch (err) {
+      return { ok: false, error: err && err.message ? err.message : String(err) };
+    } finally {
+      cleanup();
+    }
+  })()`;
+}

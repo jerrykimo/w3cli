@@ -93,10 +93,16 @@ try {
   }
 
   const { discoverClis, discoverCliRoot, ensureUserCliCompatShims, ensureUserAdapters } = await import('./discovery.js');
+  const { registerLinkedAdapterRoot } = await import('./linked-adapter-hooks.js');
   const { installNodeNetwork } = await import('./node-network.js');
   const { registerUpdateNoticeOnExit, checkForUpdateBackground } = await import('./update-check.js');
 
   installNodeNetwork();
+  // Ensure built-in upstream adapters importing '@jackwener/opencli/*' resolve against the w3cli host package.
+  await Promise.all([
+    registerLinkedAdapterRoot(BUILTIN_CLIS),
+    registerLinkedAdapterRoot(USER_CLIS),
+  ]);
 
   // Parallelise independent startup I/O:
   //  - Built-in adapter discovery has no dependency on user-dir setup.

@@ -255,7 +255,8 @@ export interface DaemonCommand extends Partial<SlotPolicy> {
     | 'interact'
     | 'console'
     | 'dialog'
-    | 'finish';
+    | 'finish'
+    | 'set-tab-group';
   retainIncomplete?: boolean;
   /** slot-acquire: pooled site and queue wait budget (policy fields via SlotPolicy). */
   site?: string;
@@ -305,6 +306,10 @@ export interface DaemonCommand extends Partial<SlotPolicy> {
   promptText?: string;
   /** Console message level filter for action: 'console' */
   level?: string;
+  /** Custom tab group title for action: 'set-tab-group' */
+  groupTitle?: string;
+  /** Custom tab group color for action: 'set-tab-group' */
+  groupColor?: string;
   /** Session completion mode for action: 'finish' */
   finishMode?: 'close' | 'handoff';
   /** Page targetIds to keep via handoff when finishMode === 'close' */
